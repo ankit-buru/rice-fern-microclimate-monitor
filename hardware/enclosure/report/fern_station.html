@@ -1,0 +1,313 @@
+<title>Fern Station Enclosure</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;650;750&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~46rem) for text, figures break out to ~62rem; spec strip and tables in the column. */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --fg: #1d2320;
+  --muted: #5a645e;
+  --rule: #d9ddd8;
+  --accent: #2f6b4a;
+  --accent-soft: #e3eee6;
+  --warn: #8a5a12;
+  --warn-soft: #f6ecd9;
+  --plate: #ffffff;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141816; --surface: #1c211e; --fg: #e4e8e5; --muted: #9aa49e; --rule: #2f3632;
+    --accent: #7cc49a; --accent-soft: #1f3328; --warn: #e2b26a; --warn-soft: #3a2f1c; --plate: #f4f5f3;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141816; --surface: #1c211e; --fg: #e4e8e5; --muted: #9aa49e; --rule: #2f3632;
+  --accent: #7cc49a; --accent-soft: #1f3328; --warn: #e2b26a; --warn-soft: #3a2f1c; --plate: #f4f5f3;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2.5rem 4rem;
+}
+.wrap { max-width: 62rem; margin: 0 auto; display: grid; gap: 2.75rem; }
+.col { max-width: 46rem; min-width: 0; }
+header { display: grid; gap: 0.9rem; }
+.eyebrow { font-family: var(--f-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 2.9rem); font-weight: 750; letter-spacing: -0.01em; }
+h2 { font-size: 1.55rem; font-weight: 650; }
+h3 { font-size: 1.12rem; font-weight: 650; }
+p { margin: 0; }
+.lede { font-size: 1.12rem; color: var(--muted); max-width: 44rem; }
+section { display: grid; gap: 1.1rem; }
+.prose { display: grid; gap: 0.85rem; max-width: 46rem; }
+ul, ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.4rem; }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+strong { font-weight: 600; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.status { display: inline-flex; align-items: center; gap: 0.5rem; justify-self: start; font-size: 0.85rem;
+  background: var(--warn-soft); color: var(--warn); padding: 0.3rem 0.7rem; border-radius: 4px; font-weight: 500; }
+.status::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--warn); }
+
+.spec { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 1px; background: var(--rule);
+  border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.spec div { background: var(--surface); padding: 0.8rem 0.95rem; display: grid; gap: 0.15rem; min-width: 0; }
+.spec dt { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.spec dd { margin: 0; font-family: var(--f-display); font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.spec dd small { font-family: var(--f-body); font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+
+.figs { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+figure { margin: 0; display: grid; gap: 0.5rem; min-width: 0; }
+figure .plate { background: var(--plate); border: 1px solid var(--rule); border-radius: 6px; padding: 0.5rem;
+  display: flex; justify-content: center; }
+figure img { display: block; max-width: 100%; height: auto; }
+figcaption { font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+figcaption b { color: var(--fg); font-weight: 600; }
+
+.callout { background: var(--accent-soft); border-radius: 6px; padding: 1rem 1.15rem; display: grid; gap: 0.5rem; max-width: 46rem; }
+.callout h3 { font-size: 1rem; }
+
+.tbl { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--f-mono); font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+td.num, th.num { text-align: right; }
+tr.hl td { color: var(--accent); font-weight: 600; }
+
+.steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 0.7rem; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: 0.5rem; }
+.steps li::before { content: counter(s); font-family: var(--f-mono); font-weight: 500; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 50%; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; font-size: 0.8rem; }
+
+.bus { display: grid; gap: 0.6rem; }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.chain span { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.25rem 0.55rem; }
+.chain span.port { border-color: var(--accent); color: var(--accent); font-family: var(--f-mono); font-size: 0.82rem; }
+.chain i { font-style: normal; color: var(--muted); }
+
+.checks { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); }
+.check { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.85rem 1rem; display: grid; gap: 0.3rem; min-width: 0; }
+.check h3 { font-size: 0.98rem; }
+.check p { font-size: 0.9rem; color: var(--muted); }
+footer { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 1rem; display: grid; gap: 0.35rem; }
+footer code { word-break: break-all; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">TreeWeather · rice-fern logger · enclosure proposal</div>
+  <h1>Fern Station Enclosure</h1>
+  <p class="lede">A printed station that sits on a live-oak limb. The logger and batteries are in a sealed box at the base, with a radiation-shielded humidity sensor in a tower above it. Two light sensors under PTFE diffusers sit on top of the tower, and a second humidity sensor in a drip hood measures the air beside the ferns.</p>
+  <span class="status">Design only: not yet printed or fitted</span>
+</header>
+
+<dl class="spec">
+  <div><dt>Overall height</dt><dd>143 mm</dd></div>
+  <div><dt>Box</dt><dd>94 × 66 <small>× 50 mm</small></dd></div>
+  <div><dt>Shield</dt><dd>76 mm <small>Ø, 4 rings + hat</small></dd></div>
+  <div><dt>Air gap</dt><dd>25 mm <small>lid to bottom ring</small></dd></div>
+  <div><dt>Printed parts</dt><dd>11 <small>9 designs</small></dd></div>
+  <div><dt>Plastic</dt><dd>≈176 cm³ <small>solid volume</small></dd></div>
+</dl>
+
+<section>
+  <div class="figs">
+    <figure>
+      <div class="plate"><img src="img/station.png" alt="Rendered station: grey box with strap tabs, blue three-legged spider on its lid, a white five-tier radiation shield with a flat-topped pod and two diffuser discs, and a small cone-shaped drip hood bolted to the box's right end."></div>
+      <figcaption><b>The station.</b> Logger box (grey), base spider (blue), radiation shield with the light pod on top, and the fern hood on the box's end wall. The red line is the fern sensor's cable, which enters the end-wall gland.</figcaption>
+    </figure>
+    <figure>
+      <div class="plate"><img src="img/section.png" alt="Section through the station showing batteries on the box floor, the orange deck and green logger board above them, a cable rising through the lid gland and the shield core to a green humidity board mid-stack, and two purple light boards under the pod roof."></div>
+      <figcaption><b>Cut in half.</b> Two 18650 cells on the floor, the logger board on a deck above them, the Qwiic cable rising through the lid gland and the open core. It reaches the humidity board (green, mid-stack, facing down) and then the light boards (purple) under the two diffusers.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="col">
+  <h2>Design decisions</h2>
+  <div class="prose">
+    <h3>Logger at the base, sensors above</h3>
+    <p>The board, batteries and modem sit in a sealed box. Their heat and the modem's transmit bursts stay away from the humidity sensor, and the cable runs up through the inside of the tower rather than across the outside. The tower stands on a three-legged spider that keeps the bottom ring 25 mm above the lid, so warm air off a sun-heated lid escapes sideways instead of rising into the shield.</p>
+
+    <h3>Mini radiation shield</h3>
+    <p>This is a Gill-type stack: a hat and four conical rings at 45°, 12 mm apart, 76 mm across. The 45° slope lets every plate print without supports, and the overlap blocks direct sun at any elevation. The size comes from the sensor board, not the chip. The core has to pass a 25 × 18 mm board, and each plate needs about 18 mm of overhang to stop low-angle sun. The humidity board hangs mid-stack between rings 2 and 3, facing down, away from the sun-heated top.</p>
+    <p>Use the <strong>Adafruit SHT45 with PTFE membrane</strong> here. The current SparkFun AHT20 is a 25 mm square: it needs <code>BOARD_W = 25.4</code> and a slightly larger core (<code>R_IN = 23</code>), which makes the shield about 82 mm across.</p>
+  </div>
+</section>
+
+<section>
+  <div class="col prose">
+    <h3>The light window moved to the top of the tower</h3>
+    <p>A window in the box lid would sit beside a 93 mm tower. Under a canopy most light is diffuse sky light, so what matters is how much of the sky the sensor can see, weighted by the cosine response the sensor is supposed to have. I estimated that numerically for a window at different distances from the tower's axis. Even the closest of these is outside this 94 mm box, so a lid window would also mean a longer box.</p>
+  </div>
+  <div class="col tbl">
+    <table>
+      <thead><tr><th>Window distance from tower axis</th><th class="num">Diffuse sky blocked</th><th class="num">Tower shades it when sun is below</th></tr></thead>
+      <tbody>
+        <tr><td>55 mm (box ≈ 115 mm long)</td><td class="num">21%</td><td class="num">81°</td></tr>
+        <tr><td>70 mm (≈ 130 mm)</td><td class="num">14%</td><td class="num">73°</td></tr>
+        <tr><td>90 mm (≈ 150 mm)</td><td class="num">8%</td><td class="num">64°</td></tr>
+        <tr><td>120 mm (≈ 180 mm)</td><td class="num">4%</td><td class="num">53°</td></tr>
+        <tr class="hl"><td>Top of the tower (this design)</td><td class="num">0%</td><td class="num">never</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="col prose">
+    <p>The blocked share also changes with sun direction and time of day, so it isn't a fixed offset that calibration could remove. So the hat ends in a flat-topped <strong>light pod</strong>, the highest point of the station. The AS7331 (UV) and VEML7700 (visible) boards snap in underneath it, facing up, each under its own window.</p>
+  </div>
+  <div class="figs">
+    <figure>
+      <div class="plate"><img src="img/pod_top.png" alt="The hat and light pod from above: a flat circular roof with two white PTFE discs set flush, on a 45-degree brim with three post bosses."></div>
+      <figcaption><b>Light pod.</b> Two 16 mm PTFE discs, 1 mm thick, set flush in counterbores over 10 mm apertures, one over each chip.</figcaption>
+    </figure>
+    <figure>
+      <div class="plate"><img src="img/pod_section.png" alt="Section through the pod: two purple boards just below the roof under the discs, a central hanger post coming down to the orange tray holding the green humidity board, and the first two rings below."></div>
+      <figcaption><b>Inside the pod.</b> The light boards sit 3.5 mm under the roof, leaving room for the Qwiic plugs. Two hanger posts, one shown, carry the humidity tray down to mid-stack.</figcaption>
+    </figure>
+  </div>
+  <div class="col callout">
+    <h3>Why PTFE, and why a diffuser</h3>
+    <p>Glass, polycarbonate and ordinary acrylic block UVB, and the last two block most of the UVA. PTFE scatters UV with little absorption and doesn't degrade in sunlight. It transmits roughly 20–50% across UVA and UVB at this thickness, which is within the AS7331's range. A bare chip under a flat window under-reads low sun and side light. The diffuser brings its angular response much closer to the cosine law that irradiance follows. Cut every unit's discs from the same sheet, and calibrate once against the bare sensor on a clear day.</p>
+  </div>
+</section>
+
+<section>
+  <div class="col prose">
+    <h3>Second humidity sensor: the fern hood</h3>
+    <p>A shield measures the open air around the tree. The ferns live in the still, wetter layer right against the bark. The second SHT45, on the logger's second Qwiic port <code>J11</code>, is its own I²C bus, so it can share the shield sensor's address. It snaps facing down under a 44 mm drip roof. The roof has a 4 mm skirt with a sharp edge, so drops fall off the rim instead of creeping inward, and the sensor face sits 0.8 mm above that edge.</p>
+    <p>As drawn, the hood bolts to the box's end wall with two M3 screws, with its sensor face about 15 mm above the bottom of the box. The tab also has two cable-tie slots, so the same part can be strapped to the limb among the ferns, up to the length of a Qwiic cable away. That's the better place for the science, because the sun-warmed box wall, 16 mm from the roof's edge, may bias the reading. The cable leaves the box through its own gland, with a drip loop below the gland so water runs off before it reaches the seal.</p>
+  </div>
+  <div class="figs">
+    <figure>
+      <div class="plate"><img src="img/hood_below.png" alt="The fern hood from below: a cone-shaped roof with a skirt, a green sensor board snapped facing down inside, and a side tab with two cable-tie slots."></div>
+      <figcaption><b>Fern hood from below.</b> The board snaps in over two ramped lips. The tab has two cable-tie slots and two M3 holes.</figcaption>
+    </figure>
+    <figure>
+      <div class="plate"><img src="img/box_open.png" alt="The logger box with its lid removed: green logger board on an orange deck, the lid gland's nut in the middle, red cables to the two glands, and the hood on the end wall."></div>
+      <figcaption><b>Box, lid off.</b> The logger board is on a deck over the batteries, with its connector edge toward the left so the cables have room to bend. The battery leads pass through the deck's slot.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="col">
+  <div class="prose">
+    <h3>Logger box</h3>
+    <ul>
+      <li><strong>Sealed:</strong> four M3 screws into heat-set inserts in the corner bosses, a 1 mm foam or printed-TPU gasket under the lid, and a locating skirt on the lid.</li>
+      <li><strong>Three M12 openings:</strong> a cable gland in the lid under the tower, a gland in the end wall for the fern cable, and a vent-membrane plug in the opposite end wall. The vent lets the box breathe through temperature swings without drawing in water.</li>
+      <li><strong>Inside:</strong> a 2 × 18650 holder on the floor, with the logger board on four M2 standoffs on a removable deck 25 mm up. The LTE antenna is a flexible stick-on type on an inside wall; the plastic box doesn't block it.</li>
+      <li><strong>Mounting:</strong> four strap tabs with 26 × 4 mm slots, for two 25 mm straps around the limb or a stake.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="col prose">
+    <h2>Assembly</h2>
+  </div>
+  <div class="figs">
+    <figure>
+      <div class="plate"><img src="img/exploded.png" alt="Exploded view, top to bottom: PTFE discs, hat with pod, four rings, the tray and humidity board pulled out to the right, the blue spider, the lid with glands, the green logger board on the orange deck, two cells, and the box with the hood to its right."></div>
+      <figcaption><b>Exploded.</b> From the top: PTFE discs, hat and pod, four rings, the tray and humidity board (pulled out to the right), spider, lid, logger board on its deck, cells, box and hood.</figcaption>
+    </figure>
+    <div class="col prose" style="align-content:start">
+      <ol class="steps">
+        <li><span>Glue the two PTFE discs into the pod roof with a thin bead of neutral-cure silicone. Snap the AS7331 and VEML7700 boards into their rails from below, and link them with a short Qwiic cable.</span></li>
+        <li><span>Snap the SHT45 into the tray, facing down, and screw the tray to the two hangers with M3 × 12 screws. Connect the SHT45's second Qwiic port to the light boards.</span></li>
+        <li><span>With the hat upside down, stack the three middle rings and then the bottom ring. The posts printed on each plate set the 12 mm spacing to the next.</span></li>
+        <li><span>Fit the lid's cable gland and thread the Qwiic cable up through it, then through the spider's hub, before tightening.</span></li>
+        <li><span>Place the spider on the stack and drive three M3 × 70 screws up from its underside through the legs, bosses and every post into the hat.</span></li>
+        <li><span>Screw the spider to the lid from inside the box with three M3 × 10 screws into the hub's nut traps.</span></li>
+        <li><span>Put the cells in the holder, drop the deck in, and screw the logger board onto it. Plug the tower cable into <code>J3</code> and the fern cable into <code>J11</code>.</span></li>
+        <li><span>Bolt the hood to the end wall, leave a drip loop in its cable, then gasket and screw down the lid.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="col">
+  <h2>Wiring</h2>
+  <div class="bus">
+    <div class="chain"><span class="port">J3 · I²C2</span><i>→ lid gland →</i><span>SHT45 in shield</span><i>→</i><span>AS7331</span><i>→</i><span>VEML7700</span></div>
+    <div class="chain"><span class="port">J11 · I²C3</span><i>→ end-wall gland → drip loop →</i><span>SHT45 in fern hood</span></div>
+  </div>
+  <p style="color:var(--muted);font-size:0.92rem">Cable runs are short: about 200 mm from J3 to the shield board, 100 mm from there to the pod, and 200 mm or more to the hood. The firmware still needs an SHT45 driver; the current build reads the AHT20.</p>
+</section>
+
+<section>
+  <div class="col"><h2>Parts</h2></div>
+  <figure>
+    <div class="plate"><img src="img/prints.png" alt="Nine printed parts shown in print orientation: hat with pod upside down, middle ring, bottom ring, tray, spider, fern hood, box, lid and deck."></div>
+    <figcaption><b>Every printed part, in print orientation.</b> None needs supports. Print the outdoor parts in white ASA, or white PETG as a second choice. PLA softens in summer sun.</figcaption>
+  </figure>
+  <div class="figs">
+    <div class="tbl" style="min-width:0">
+      <table>
+        <thead><tr><th>Printed part</th><th class="num">Qty</th><th class="num">Size, mm</th><th class="num">cm³</th></tr></thead>
+        <tbody>
+          <tr><td>Hat + light pod</td><td class="num">1</td><td class="num">76 × 76 × 29</td><td class="num">17.1</td></tr>
+          <tr><td>Middle ring</td><td class="num">3</td><td class="num">76 × 76 × 31</td><td class="num">9.4</td></tr>
+          <tr><td>Bottom ring</td><td class="num">1</td><td class="num">76 × 76 × 24</td><td class="num">9.2</td></tr>
+          <tr><td>Humidity tray</td><td class="num">1</td><td class="num">22 × 37 × 6</td><td class="num">2.3</td></tr>
+          <tr><td>Base spider</td><td class="num">1</td><td class="num">62 × 71 × 23</td><td class="num">10.4</td></tr>
+          <tr><td>Fern hood</td><td class="num">1</td><td class="num">60 × 44 × 30</td><td class="num">7.1</td></tr>
+          <tr><td>Box</td><td class="num">1</td><td class="num">94 × 86 × 47</td><td class="num">70.4</td></tr>
+          <tr><td>Lid</td><td class="num">1</td><td class="num">94 × 66 × 6</td><td class="num">19.1</td></tr>
+          <tr><td>Deck</td><td class="num">1</td><td class="num">87 × 59 × 8</td><td class="num">12.1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tbl" style="min-width:0">
+      <table>
+        <thead><tr><th>Hardware</th><th class="num">Qty</th></tr></thead>
+        <tbody>
+          <tr><td>M3 × 70 socket head (stack)</td><td class="num">3</td></tr>
+          <tr><td>M3 × 12 (tray to hangers)</td><td class="num">2</td></tr>
+          <tr><td>M3 × 10 + nut (spider to lid)</td><td class="num">3</td></tr>
+          <tr><td>M3 × 10 + heat-set insert (lid)</td><td class="num">4</td></tr>
+          <tr><td>M3 × 10 + nut + washer (hood)</td><td class="num">2</td></tr>
+          <tr><td>M2 × 5 self-tapping (logger board)</td><td class="num">4</td></tr>
+          <tr><td>M12 cable gland, 3–6.5 mm range</td><td class="num">2</td></tr>
+          <tr><td>M12 vent membrane plug</td><td class="num">1</td></tr>
+          <tr><td>PTFE disc, 16 mm × 1 mm</td><td class="num">2</td></tr>
+          <tr><td>Lid gasket (1 mm EPDM foam or TPU)</td><td class="num">1</td></tr>
+          <tr><td>2 × 18650 holder + cells</td><td class="num">1</td></tr>
+          <tr><td>Qwiic cables, 100 / 200 mm</td><td class="num">2 / 2</td></tr>
+          <tr><td>25 mm straps</td><td class="num">2</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="col"><h2>Check before printing a batch</h2></div>
+  <div class="checks">
+    <div class="check"><h3>Board sizes are from memory</h3><p>SHT45 25.4 × 17.8, AS7331 25.4 square, VEML7700 25.4 × 17.8 mm. Measure each, and where each light chip sits on its board. The windows assume the chips are centred.</p></div>
+    <div class="check"><h3>Snap lips</h3><p>The 0.8 mm ramped lips that hold the boards are a guess. Print the tray and hood first: they're small and quick.</p></div>
+    <div class="check"><h3>Battery holder and glands</h3><p>The box assumes a 78 × 40 × 21 mm holder and M12 glands that pass a Qwiic plug when opened. Check the parts you buy.</p></div>
+    <div class="check"><h3>Light boards under a sunlit roof</h3><p>The pod roof will run warm in direct sun. The AS7331 reports its own temperature, so log it and check the readings against it.</p></div>
+    <div class="check"><h3>Diffuser transmission</h3><p>Measure it once: 15 minutes with a disc over a bare sensor, then 15 without, on a clear day. That ratio is the calibration factor.</p></div>
+    <div class="check"><h3>Hood position</h3><p>Compare the hood on the box with the hood on the limb for a few days. If the box wall warms the sensor, mount it on the limb.</p></div>
+    <div class="check"><h3>Spider overhang</h3><p>Two spider spokes extend about 2.5 mm past the lid's long edges. That's harmless, but widen the box by 5 mm if it bothers you.</p></div>
+    <div class="check"><h3>Insects</h3><p>Spiders and wasps like shields. Consider fine mesh over the spider's hub opening, and check the first units after a few weeks.</p></div>
+  </div>
+</section>
+
+<footer>
+  <p>Parametric CAD in Python (manifold3d): <code>fern_parts.py</code> (shield, pod, hood, spider) and <code>fern_case.py</code> (box, lid, deck, assembly). Plate count, spacing, slope, board sizes and window positions are named constants at the top. Rerun them to regenerate the STLs and these renders.</p>
+  <p>Sky-blocking figures are approximate, from tracing 400,000 cosine-weighted rays from a lid-level window past a model of the tower.</p>
+</footer>
+
+</div>

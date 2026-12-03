@@ -78,3 +78,15 @@ load (just registered). Reports from `bringup-2` firmware onwards carry the extr
 `prev_post_mv`, `prev_off_mv` (the `prev_` ones were measured after the previous report had gone), `crate_raw`
 (0.208 %/h per step), `hibrt`, `on_ms`, `meas_ms`, `prev_cycle_ms`, and the modem's serving-cell readout `ceng`
 with transmit power `reg_tx` / `prev_post_tx` (0.1 dBm; 255 means not transmitting).
+
+## Plot a battery run (logger firmware)
+
+```bash
+curl -s -o samples.csv http://<server>:7070/device/<board id>/samples.csv
+curl -s -o uploads.csv http://<server>:7070/device/<board id>.csv
+python3 plot_run.py samples.csv uploads.csv run.png --git <commit> --run <n> --title "<board>, <cell>"
+```
+
+Five panels: cell voltage (at rest and while registered), the gauge's charge estimate, temperatures, humidity and UV.
+`--git` / `--run` keep only one firmware build / clock run. Needs matplotlib. `docs/HANDOFF.md` has the
+results of the first full battery run and what the columns mean.

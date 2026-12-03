@@ -58,3 +58,4 @@ production/
 # Vendor datasheets / app notes are copyrighted: link them in DATASHEETS.md, never commit them.
 # (Whitelist any PDF we author with a !path line.)
 *.pdf
+__pycache__/
