@@ -98,12 +98,29 @@ schedule). It was mostly indoors, with two sunny windowsill spells, a car trip a
      consecutive low readings, or skip the check for about 2 minutes after the modem was on.
 2. **Test the un-park path:** fit a charged cell and press reset; the board should resume only above 3500 mV. The
    park flag lives in an RTC backup register and survives reflashing while a cell is connected.
-3. **Second humidity sensor** (fern hood, J11):
-   - there's no driver for it yet;
-   - an SHT45 (0x44) needs a driver, new record fields and server unit conversion;
-   - two AHT20s both sit at 0x38, so the firmware would need to read each bus separately; today it reads the first
-     it finds.
-   - An SHT45 heater policy for condensation was also discussed.
+3. **Second humidity sensor** (fern hood, J11). There's no driver for it yet.
+   - **Planned part:** the **Adafruit SHT45 with PTFE membrane** (Adafruit 6174; for example
+     [Little Bird](https://littlebirdelectronics.com.au/products/adafruit-sensirion-sht45-precision-temp-humidity-with-ptfe-ada6174)).
+     It's a STEMMA QT/Qwiic board at 0x44, so it can share a bus with the AHT20 at 0x38.
+   - **Why that part, next to the fern:**
+     - **The membrane** keeps liquid water, dew and dirt off the sensing element while passing water vapour
+       (IP67). Bare sensors left wet for months drift or stick high: an outdoor HTU21D in Hawaii read 119% after a
+       few months
+       ([TTN forum](https://www.thethingsnetwork.org/forum/t/someone-using-reliable-outdoor-humidity-sensors/32282/38)).
+     - **The built-in heater** can drive off condensation after time near saturation: about 1 s, a few mJ.
+     - **Accuracy:** about ±1% RH, against about ±2% for the AHT20.
+     - **Trade-off:** the membrane slows the response slightly, which doesn't matter at 1-minute or longer
+       sampling.
+   - **Placement:** the drip hood (`hardware/enclosure/`) keeps drops and running water off, and the membrane handles
+     mist and condensation. The AHT20 stays in the radiation shield, where it's kept dry.
+   - **Work needed:**
+     - a driver in `sensors.c` (follow Sensirion's or Adafruit's SHT4x driver for the command bytes and CRC);
+     - new record fields (a record-layout bump in `store.h`);
+     - unit conversion in `test_server.py`, or in its AWS replacement;
+     - a heater policy: for example, after N samples above about 95% RH, fire the heater once, skip that sample, and
+       log the reading before and after so drift shows in the data.
+   - **Alternative:** a second AHT20 can't share an address (both are 0x38), so the firmware would have to read each
+     bus separately. Today it reads the first one it finds.
 4. **The VEML7700 never answered** during the test: there were no lux readings. Check whether it was fitted and
    cabled.
 5. **DESIGN.md H09 / T01:**
