@@ -22,8 +22,14 @@ Arm `CMSIS_5` 5.9.0, TinyUSB 0.21.0.
 ## Flash (USB DFU, no probe needed)
 
 1. JP3/JP4 at their default (1-2 = USB to the MCU).
-2. First time: hold **BOOT0** (SW2), tap **RESET** (SW1), release BOOT0. The board enumerates as `0483:df11`
-   ("STM32 BOOTLOADER"). Later: type `dfu` in the console instead.
+2. Put the board in the ROM bootloader. It then enumerates as `0483:df11` ("STM32 BOOTLOADER"); check with
+   `dfu-util -l`.
+   - **Most reliable:** with USB unplugged, hold **BOOT0** (SW2), plug in the USB-C cable, and release BOOT0 after
+     about a second. With a cell on J9 the board is already powered, so if this doesn't work, unplug the cell
+     first.
+   - With firmware already running: type `dfu` in the console.
+   - Holding BOOT0 and tapping **RESET** (SW1) sometimes doesn't enter the bootloader. If `dfu-util -l` shows
+     nothing, use the plug-in method.
 3. Run:
    ```bash
    cmake --build build --target flash
@@ -43,6 +49,80 @@ screen /dev/cu.usbmodem* 115200
 
 (any terminal works; the baud rate is ignored on USB). Type `help`. The same console is on J4 pins 3/5 (USART1,
 115200 8N1) if J4 is fitted.
+
+A board that powers up with no USB host attached starts field mode (logging) by itself after about 15 s. To get the
+console on a board that is running on its cell, plug in USB and press RESET.
+
+## Set up a new board
+
+1. Flash the firmware (above), connect, run `selftest`.
+2. Insert the SIM, fit the antenna on J6 and the sensors on either Qwiic connector (J3 or J11). Then run `sens`;
+   each sensor should read.
+3. Point it at the server, then name and schedule it. The settings are saved in EEPROM:
+   ```
+   cfg url http://<server>:7070
+   cfg token <secret>
+   cfg name <label>
+   cfg sample 900
+   cfg batch 4
+   ```
+   That's a sample every 15 min and an upload every 4 samples (hourly). Test schedules can go down to `cfg sample 60`
+   and `cfg batch 1`.
+4. Run `report`: it should end with "HTTP 200", and the board appears on the server's front page.
+5. Run `log clear` or `factory yes` so the test samples don't go out with the deployment data. `factory yes` also
+   erases the settings, so redo step 3 after it.
+6. Unplug USB with a charged cell on J9. D2 blinks, and about 15 s later the board uploads once, then follows the
+   schedule.
+
+To start a board over completely: `factory yes` on the board, then `python3 test_server.py archive <board id>` on
+the server.
+
+## Console commands
+
+Type `help` on the board for this list. `<>` = required, `[]` = optional.
+
+| Command | Syntax | What it does |
+|---|---|---|
+| `help` | `help` | List the commands |
+| `info` | `info` | Firmware version and git commit, MCU unique ID, reset cause |
+| `selftest` | `selftest` | All checks that don't power the modem |
+| `vdda` | `vdda` | Measure the +3V3 rail against the internal reference |
+| `pins` | `pins` | Every status input: modem lines, SIM detect, battery alert, GNSS flag |
+| `led` | `led on\|off\|blink` | User LED D2 |
+| `lse` | `lse [drive 0-3]` | Start the 32.768 kHz crystal and time it |
+| `rtc` | `rtc [seconds]` | The device clock: source and count, timed against the system tick |
+| `i2c` | `i2c [1\|2\|3]` | Check the pull-ups and scan a bus (1 = fuel gauge, 2 = Qwiic J3, 3 = Qwiic J11) |
+| `fg` | `fg` | Read the MAX17048 fuel gauge (cell voltage, state of charge) |
+| `gnss` | `gnss on\|off` | GNSS antenna feed (U10) and its over-current flag |
+| `mdm` | `mdm on\|off\|kill\|pwrkey [ms]` | Modem power sequence and status. `kill` cuts the rail at once: only for a hung modem |
+| | `mdm info` | Model, firmware, IMEI, SIM state, RAT/band settings |
+| | `mdm scan` | Operator scan (1-3 min, antenna needed) |
+| | `mdm watch [s]` | Live signal: RSSI, serving cell, registration |
+| | `mdm data [apn\|off]` | Open (network APN, or the given one) or close the data session |
+| | `mdm ping [host [count]]` | Ping (default 8.8.8.8 ×4) |
+| | `mdm dns [host]` | DNS lookup |
+| `at` | `at <command>` | Send one AT command, e.g. `at +CPIN?`, `at +CSQ` |
+| `bridge` | `bridge` | Pass the console straight to the modem UART (Ctrl-] exits) |
+| `cfg` | `cfg` | Show the settings |
+| | `cfg url <http://host:port>` | Server address (host and port only) |
+| | `cfg token <secret\|->` | Upload token (`-` clears it) |
+| | `cfg name <label\|->` | Board label shown on the server (A-Z a-z 0-9 - _; `-` clears it) |
+| | `cfg sample <s>` | Seconds between samples (60 minimum) |
+| | `cfg batch <n>` | Upload once n samples are waiting (1-96) |
+| `sens` | `sens` | Read the Qwiic sensors once (AHT20, VEML7700, AS7331; either bus) without storing |
+| `sample` | `sample` | Take and store one sample now |
+| `log` | `log [n]` | Store status and the last n stored samples (default 8) |
+| | `log clear` | Wipe all stored samples (new epoch, clock run 1) |
+| `report` | `report [0]` | Upload now: modem on, send every waiting sample, apply the server's reply. `0` leaves the modem on |
+| `field` | `field` | Run the schedule: sample and upload. Starts by itself ~15 s after a boot with no USB host |
+| `sleep` | `sleep [s]` | Stop mode for s seconds (default 5), woken by the RTC. USB drops meanwhile |
+| `dfu` | `dfu` | Reboot into the ROM USB bootloader for flashing |
+| `factory` | `factory yes` | Erase settings, samples and clock (random new epoch), then reboot |
+| `reset` | `reset` | Software reset |
+
+The server can also change `sample_s` and `batch` remotely: `python3 test_server.py queue <board id> sample_s=900
+batch=4` (see [server/README.md](../../server/README.md)). The command goes out with the reply to the board's next
+upload.
 
 ## Bring-up order
 
@@ -80,5 +160,5 @@ These came from memory and are marked in the code; check them on the first board
 
 - I2C timing `0x30420F13` (100 kHz at 16 MHz): scope SCL.
 - MAX17048 register map and scaling (`fg`): check against the datasheet (19-6171 Rev 7).
-- ROM bootloader address 0x1FF00000 (`dfu`): if `dfu` doesn't bring up `0483:df11`, use BOOT0 + RESET.
+- ROM bootloader address 0x1FF00000 (`dfu`): if `dfu` doesn't bring up `0483:df11`, hold BOOT0 while plugging in USB.
 - Unique-ID word layout (the USB serial number).

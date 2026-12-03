@@ -115,6 +115,47 @@ schedule). It was mostly indoors, with two sunny windowsill spells, a car trip a
    and Printables battery canisters.
 8. **Upload diagnostics:** a "last upload failure reason" field would make retries easier to diagnose.
 
+## Migrating to AWS IoT Core (planned next step)
+
+The test server stands in for AWS, and its job maps onto AWS IoT Core. The device endpoint is
+`<prefix>-ats.iot.<region>.amazonaws.com`: MQTT over TLS on port 8883, with one X.509 certificate per device. The
+SIM7080G has an MQTT client (`AT+SM…`) and TLS (`AT+CSSLCFG`, with certificates on the modem's file system) built
+in. Points to settle:
+
+1. **A smaller first step: HTTPS publish.**
+   - AWS IoT accepts `POST https://<endpoint>:8443/topics/<topic>` with the same device certificate.
+   - The firmware already uploads through the modem's HTTP client (`AT+SH…` in `report.c`), so this mostly adds TLS
+     and certificates rather than rewriting the upload.
+   - MQTT is the better end state, though: it handles acknowledgements and commands more naturally.
+2. **What confirms receipt.**
+   - Today the board deletes samples only once the server's reply says `ack` = the last record saved
+     (`report.c`, `store_ack`).
+   - With MQTT the natural equivalent is the broker's PUBACK at QoS 1. That means AWS received the message, not that
+     it was stored.
+   - That's acceptable if an IoT Rule writes it straight to storage (DynamoDB, S3, Timestream), but it should be a
+     deliberate choice.
+3. **Converting the board clock to real time.**
+   - The board counts seconds since its cell was connected. `test_server.py` converts each sample:
+     real time = receive time − (board clock in the upload − board clock in the sample), separately for each epoch
+     and clock run.
+   - In AWS this sum moves into an IoT Rule or a Lambda; rules can add the arrival time with `timestamp()`.
+   - Alternatively the board takes network time from the modem and stamps samples itself.
+   - TLS checks certificate dates, so the modem needs a valid clock either way.
+4. **Remote commands** (`sample_s`, `batch`, today `test_server.py queue`) become a **device shadow** or a command
+   topic. The board must subscribe and wait briefly after publishing, which keeps the modem on longer.
+5. **Energy:**
+   - TLS adds a handshake (certificate chain, extra round trips) to every upload, since the modem is off in between;
+   - plain HTTP measured about 3.9 J per 4-minute cycle (see the battery test above);
+   - re-run a battery test after the change, using `server/plot_run.py` or the same columns from AWS, to measure the
+     cost.
+6. **Message size:** an HTTP POST carries up to 24 samples today. Check the SIM7080's `AT+SMPUB` length limit in the
+   AT manual; batches may need splitting across several publishes.
+7. **Certificates for dozens of boards:** one certificate and key per board, loaded onto the modem. Use AWS fleet
+   provisioning, or a provisioning step in the new-board setup (`firmware/bringup/README.md`).
+
+Keep `test_server.py` for bench work until AWS is running. It's also the reference for what the server side must
+do: acknowledgement, time reconstruction, command queue, and adding units to raw sensor counts.
+
 ## Working with the data
 
 The server address and upload token come from the project owner. **Never commit them**: this repository is public.
