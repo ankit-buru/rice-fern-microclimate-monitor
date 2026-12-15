@@ -121,8 +121,11 @@ schedule). It was mostly indoors, with two sunny windowsill spells, a car trip a
        log the reading before and after so drift shows in the data.
    - **Alternative:** a second AHT20 can't share an address (both are 0x38), so the firmware would have to read each
      bus separately. Today it reads the first one it finds.
-4. **The VEML7700 never answered** during the test: there were no lux readings. Check whether it was fitted and
-   cabled.
+4. **Fixed (December 2026): the VEML7700 never answered** during the test. Cause: newer AHT20s NACK the 0xE1
+   calibration command, and the I2C driver left the unsent byte in TXDR, so every later transfer on that bus went out
+   with a stale byte in front and failed. `i2c.c` now flushes TXDR before each transfer and after an error, and the
+   AHT20 setup skips 0xE1 when the chip already reports itself calibrated. All four Qwiic sensors (AHT20, VEML7700,
+   AS7331, SHTC3) read on one J3 chain.
 5. **DESIGN.md H09 / T01:**
    - low-cell supply margin: 3.3 V regulator dropout and modem burst sag near 3.3 V, ideally tested cold;
    - start-up with a cell at about 3.1 V (H10b).

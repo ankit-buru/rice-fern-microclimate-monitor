@@ -13,3 +13,4 @@ void i2c_init(int bus);
 int  i2c_xfer(int bus, uint8_t addr, const uint8_t *w, size_t wn, uint8_t *r, size_t rn);
 bool i2c_probe(int bus, uint8_t addr);                          // address ACKs
 int  i2c_read_reg16(int bus, uint8_t addr, uint8_t reg, uint16_t *v);   // big-endian 16-bit register
+extern uint32_t i2c_last_isr;                                  // ISR captured at the end of the last transfer

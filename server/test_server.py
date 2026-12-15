@@ -49,14 +49,21 @@ ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,48}$")
 COLUMNS = ["name", "rx_time", "fw", "git", "n_recs", "first", "last", "newest", "acked", "post", "batt", "backoff", "vcell_mv",
            "soc_pct_x100", "csq", "rsrp", "sinr", "band", "plmn", "reg_ms", "sample_s", "batch", "reset", "uptime_s",
            "seq", "interval_s", "rx_ip"]
-SAMPLE_COLUMNS = ["seq", "time", "vcell_mv", "mcu_c", "temp_c", "rh_pct", "lux", "uva_uw_cm2", "uvb_uw_cm2",
+SAMPLE_COLUMNS = ["seq", "time", "vcell_mv", "mcu_c", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "lux", "uva_uw_cm2", "uvb_uw_cm2",
                   "uvc_uw_cm2", "flag_names", "sensors", "t_dev", "ep", "run", "unix", "rx_time"]
+# Default CSV columns (add ?all=1 to a CSV link for every field): the science for samples, the essentials for uploads.
+SAMPLE_CSV = ["time", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "lux", "uva_uw_cm2", "uvb_uw_cm2", "uvc_uw_cm2",
+              "vcell_mv", "flag_names"]
+UPLOAD_CSV = ["rx_time", "name", "git", "batt", "vcell_mv", "plmn", "band", "rsrp", "reg_ms", "n_recs", "first", "last",
+              "backoff", "sample_s", "batch"]
 SAMPLE_FLAGS = {1: "boot", 2: "clock-new", 4: "batt-low", 8: "locked-out", 16: "usb"}
-SENSOR_BITS = {1: "aht20", 2: "veml7700", 4: "as7331", 8: "uv-shade-ovf", 16: "uv-sun-ovf", 32: "aht-crc"}
+SENSOR_BITS = {1: "aht20", 2: "veml7700", 4: "as7331", 8: "uv-shade-ovf", 16: "uv-sun-ovf", 32: "aht-crc",
+               64: "shtc3", 128: "sht-crc"}
 
 # Record layout 2 (fw logger-2, "rv": 2): [seq, t, mv, mcu_c, flags, sensors, aht_t (0.01 C), aht_rh (0.01 %),
 #   als_shade, white_shade, als_sun, white_sun, uva_shade, uvb_shade, uvc_shade, uva_sun, uvb_sun, uvc_sun, as_temp]
 # Layout 3 ("rv": 3) adds a 20th field: the clock run (low 8 bits of the POST's "run") the sample was taken in.
+# Layout 4 ("rv": 4) adds the SHTC3: sht_t (0.01 C) and sht_rh (0.01 %) as fields 21 and 22.
 # VEML7700 lux/count = 0.0036 * (800 / IT_ms) * (2 / gain) (Adafruit_VEML7700): shade gain 2, 100 ms; sun 1/8, 25 ms.
 # AS7331 uW/cm2 = counts * FSR / (gain * ms * 1024) (SparkFun_AS7331), FSR A/B/C 348160/387072/169984:
 #   shade gain 256, 64 ms; sun gain 16, 64 ms. Chip temperature C = raw * 0.05 - 66.9.
@@ -94,6 +101,8 @@ def decode_record(r):
         row["uv_from"] = "shade" if use_shade else "sun"
         row.update({"uva_shade": a0, "uvb_shade": b0, "uvc_shade": c0, "uva_sun": a1, "uvb_sun": b1, "uvc_sun": c1,
                     "as7331_c": round(as_t * 0.05 - 66.9, 2)})
+    if len(r) >= 22 and sens & 64:
+        row.update({"sht_temp_c": r[20] / 100, "sht_rh_pct": r[21] / 100})
     return row
 
 
@@ -223,10 +232,10 @@ def table(rows, link_ids=False, columns=COLUMNS):
     return "\n".join(out) + "</table>"
 
 
-def to_csv(rows, first=()):
-    keys = list(dict.fromkeys(list(first) + [k for r in rows for k in r]))
+def to_csv(rows, first=(), only=None):
+    keys = list(only) if only else list(dict.fromkeys(list(first) + [k for r in rows for k in r]))
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=keys)
+    w = csv.DictWriter(buf, fieldnames=keys, extrasaction="ignore")
     w.writeheader()
     w.writerows(rows)
     return buf.getvalue()
@@ -290,7 +299,8 @@ def make_handler(store, token):
             self.send(200, json.dumps(reply, separators=(",", ":")))
 
         def do_GET(self):
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
+            full = "all=1" in query.split("&")
             if path == "/":
                 rows = []
                 for dev in store.devices():
@@ -304,17 +314,17 @@ def make_handler(store, token):
                 dev, as_csv = m.group(1), m.group(2)
                 rows = store.history(dev, None if as_csv else 200, suffix=".samples.jsonl")
                 if as_csv:
-                    return self.send(200, to_csv(rows, SAMPLE_COLUMNS), "text/csv")
+                    return self.send(200, to_csv(rows, SAMPLE_COLUMNS, None if full else SAMPLE_CSV), "text/csv")
                 body = (f'<p><a href="/">all boards</a> | <a href="/device/{dev}">uploads</a> | '
-                        f'<a href="/device/{dev}/samples.csv">CSV</a></p>' + (table(rows, columns=SAMPLE_COLUMNS) if rows else "no samples"))
+                        f'<a href="/device/{dev}/samples.csv">CSV</a> (<a href="/device/{dev}/samples.csv?all=1">all fields</a>)</p>' + (table(rows, columns=SAMPLE_COLUMNS) if rows else "no samples"))
                 return self.send(200, PAGE.format(title=f"Board {html.escape(dev)}: samples", body=body), "text/html; charset=utf-8")
             m = re.match(r"^/device/([0-9A-Za-z_-]+)(\.csv)?$", path)
             if m:
                 dev, as_csv = m.group(1), m.group(2)
                 rows = store.history(dev, None if as_csv else 200)
                 if as_csv:
-                    return self.send(200, to_csv(rows), "text/csv")
-                body = (f'<p><a href="/">all boards</a> | <a href="/device/{dev}.csv">CSV</a> | '
+                    return self.send(200, to_csv(rows, (), None if full else UPLOAD_CSV), "text/csv")
+                body = (f'<p><a href="/">all boards</a> | <a href="/device/{dev}.csv">CSV</a> (<a href="/device/{dev}.csv?all=1">all fields</a>) | '
                         f'<a href="/device/{dev}/samples">samples</a></p>' + (table(rows) if rows else "no reports"))
                 return self.send(200, PAGE.format(title=f"Board {html.escape(dev)}", body=body), "text/html; charset=utf-8")
             self.send(404, "not found", "text/plain")

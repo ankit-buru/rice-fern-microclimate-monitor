@@ -1,5 +1,5 @@
 // Sample records kept in the data EEPROM until the server confirms it has them (DESIGN.md §8, F04).
-// A ring of fixed 44-byte slots after the settings; record <seq> always lives in slot (seq - 1) % STORE_CAP, so the
+// A ring of fixed 48-byte slots after the settings; record <seq> always lives in slot (seq - 1) % STORE_CAP, so the
 // newest record is found by scanning once at boot and nothing else needs a write per sample. When the ring is full
 // the oldest record is overwritten (the server sees the gap in the numbers).
 #pragma once
