@@ -7,12 +7,28 @@
 #define AHT_ADDR  0x38
 #define VEML_ADDR 0x10
 #define AS_ADDR   0x74
+#define SHT_ADDR  0x70
 
-static int aht_bus, veml_bus, as_bus;                          // 2 or 3; 0 = not found
-static bool aht_ready, as_ready;
+bool sens_trace;                                                // "sens v": print every transfer (debugging)
+static int traced_xfer(int bus, uint8_t addr, const uint8_t *w, size_t wn, uint8_t *r, size_t rn) {
+  int rc = i2c_xfer(bus, addr, w, wn, r, rn);
+  if (sens_trace) {
+    cprintf("    [%lu ms] bus %d 0x%02X w%u", (unsigned long)millis(), bus, addr, (unsigned)wn);
+    for (size_t i = 0; i < wn; i++) cprintf(" %02X", w[i]);
+    cprintf(" r%u -> %d ISR %08lX", (unsigned)rn, rc, (unsigned long)i2c_last_isr);
+    if (rc == 0) for (size_t i = 0; i < rn; i++) cprintf(" %02X", r[i]);
+    cputs("\n");
+  }
+  return rc;
+}
+#define i2c_xfer traced_xfer
+
+static int aht_bus, veml_bus, as_bus, sht_bus;                 // 2 or 3; 0 = not found
+static bool aht_ready, as_ready, sht_ready;
 
 static int find(uint8_t addr) {
-  for (int b = 2; b <= 3; b++) { i2c_init(b); if (i2c_probe(b, addr)) return b; }
+  for (int b = 2; b <= 3; b++) { i2c_init(b); if (i2c_probe(b, addr)) { if (sens_trace) cprintf("  find 0x%02X: bus %d\n", addr, b); return b; } }
+  if (sens_trace) cprintf("  find 0x%02X: none\n", addr);
   return 0;
 }
 
@@ -39,9 +55,11 @@ static bool aht_init(void) {
   wr(aht_bus, AHT_ADDR, &reset, 1);                            // soft reset
   delay_ms(20);
   if (!aht_wait_idle(200)) return false;
+  int s = aht_status();
+  if (s >= 0 && (s & 0x08)) return true;                        // already calibrated: newer AHT20s NACK the E1 command
   wr(aht_bus, AHT_ADDR, cal, 3);                               // "may not succeed on newer AHT20s": result ignored
   if (!aht_wait_idle(200)) return false;
-  int s = aht_status();
+  s = aht_status();
   return s >= 0 && (s & 0x08);                                  // calibrated
 }
 
@@ -145,22 +163,59 @@ static bool as_read(sensors_t *s) {
   return ok;
 }
 
+// ---------------------------------------------------------------- SHTC3 (Sensirion datasheet v4 / Adafruit_SHTC3)
+// 16-bit commands, MSB first. Wake 0x3517 (ready within 240 us), sleep 0xB098, ID 0xEFC8 (bits 11 and 5:0 = 0x0807),
+// measure 0x7866 (normal mode, temperature first, no clock stretching: it NACKs reads until done, max 12.1 ms).
+// Each 16-bit word is followed by a CRC-8 (0x31, init 0xFF: the same as the AHT20's). T = -45 + 175 * raw / 65536 C,
+// RH = 100 * raw / 65536 %. Not yet checked on the bench: compare with the AHT20 next to it.
+static int sht_cmd(uint16_t c) { uint8_t w[2] = { (uint8_t)(c >> 8), (uint8_t)c }; return wr(sht_bus, SHT_ADDR, w, 2); }
+
+static bool sht_init(void) {                                   // also tells an SHTC3 from other parts at 0x70
+  uint8_t d[3];
+  sht_cmd(0x3517); delay_ms(1);                                 // wake (NACKed if it's already awake: harmless)
+  bool ok = sht_cmd(0xEFC8) == I2C_OK && i2c_xfer(sht_bus, SHT_ADDR, NULL, 0, d, 3) == I2C_OK
+         && crc8_31(d, 2) == d[2] && (((d[0] << 8) | d[1]) & 0x083F) == 0x0807;
+  sht_cmd(0xB098);                                              // sleep (~0.3 uA)
+  return ok;
+}
+
+static bool sht_read(sensors_t *s) {
+  uint8_t d[6];
+  sht_cmd(0x3517); delay_ms(1);
+  if (sht_cmd(0x7866) != I2C_OK) return false;
+  delay_ms(13);
+  int rc; uint32_t t0 = millis();
+  while ((rc = i2c_xfer(sht_bus, SHT_ADDR, NULL, 0, d, 6)) != I2C_OK && millis() - t0 < 20) delay_ms(2);
+  sht_cmd(0xB098);
+  if (rc != I2C_OK) return false;
+  uint32_t t = (uint32_t)(d[0] << 8 | d[1]), h = (uint32_t)(d[3] << 8 | d[4]);
+  s->sht_t = (int16_t)(-4500 + (int32_t)((17500u * t) >> 16));
+  s->sht_rh = (uint16_t)((10000u * h) >> 16);
+  if (crc8_31(d, 2) != d[2] || crc8_31(d + 3, 2) != d[5]) s->status |= SENS_SHT_CRC;
+  return true;
+}
+
 // ---------------------------------------------------------------- all of them
 void sensors_read(sensors_t *s) {
   memset(s, 0, sizeof *s);
   if (!aht_bus)  { aht_bus = find(AHT_ADDR); aht_ready = false; }
   if (!veml_bus) veml_bus = find(VEML_ADDR);
   if (!as_bus)   { as_bus = find(AS_ADDR); as_ready = false; }
+  if (!sht_bus)  { sht_bus = find(SHT_ADDR); sht_ready = false; }
   if (aht_bus) i2c_init(aht_bus);
   if (veml_bus && veml_bus != aht_bus) i2c_init(veml_bus);
   if (as_bus && as_bus != aht_bus && as_bus != veml_bus) i2c_init(as_bus);
+  if (sht_bus && sht_bus != aht_bus && sht_bus != veml_bus && sht_bus != as_bus) i2c_init(sht_bus);
 
-  if (aht_bus && !aht_ready) aht_ready = aht_init();
+  if (aht_bus && !aht_ready) { aht_ready = aht_init(); if (sens_trace) cprintf("  aht_init -> %d\n", aht_ready); }
   bool aht_go = aht_bus && aht_ready && aht_start();           // the AHT20 converts while the others are read
   if (veml_bus) { if (veml_read(s)) s->status |= SENS_VEML; else veml_bus = 0; }
   if (as_bus && !as_ready) as_ready = as_init();
   if (as_bus && as_ready) { if (as_read(s)) s->status |= SENS_AS; else as_bus = 0; }
   else if (as_bus) as_bus = 0;
+  if (sht_bus && !sht_ready) sht_ready = sht_init();
+  if (sht_bus && sht_ready) { if (sht_read(s)) s->status |= SENS_SHT; else sht_bus = 0; }
+  else if (sht_bus) sht_bus = 0;                                // something else at 0x70: look again next time
   if (aht_go && aht_finish(s)) s->status |= SENS_AHT;
   else if (aht_bus) { aht_bus = 0; s->status &= (uint8_t)~SENS_AHT_CRC; }   // look for it again next time
 }
@@ -185,4 +240,9 @@ void sensors_print(const sensors_t *s) {
             s->status & SENS_AS_OVF1 ? " OVERFLOW" : "", (unsigned long)s->uv[1][0] * 332u / 1000u);
     put_c100(", chip ", (int)s->as_temp * 5 - 6690, "C\n");
   } else cputs("  AS7331    not found\n");
+  if (s->status & SENS_SHT) {
+    put_c100("  SHTC3     ", s->sht_t, "C, ");
+    put_c100("", s->sht_rh, "%RH");
+    cputs(s->status & SENS_SHT_CRC ? "  (CRC mismatch)\n" : "\n");
+  } else cputs("  SHTC3     not found\n");
 }

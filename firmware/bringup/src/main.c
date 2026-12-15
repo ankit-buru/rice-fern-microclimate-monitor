@@ -131,6 +131,25 @@ static void cmd_fg(char *a) {
           (int16_t)crate, pin_read(BAT_ALRT) ? "high" : "LOW (alert)");
 }
 
+// Raw transfer for debugging sensors: "i2cx <bus> <addr> [w <b> <b>...] [r <n>]" (hex bytes, hex address).
+static void cmd_i2cx(char *a) {
+  char *t[24]; int n = 0;
+  for (char *p = a ? strtok(a, " ") : NULL; p && n < 24; p = strtok(NULL, " ")) t[n++] = p;
+  if (n < 2) { cputs("i2cx <bus 1-3> <addr hex> [w <hex bytes>] [r <count>]   e.g. i2cx 2 38 r 1, i2cx 2 10 w 03 00 00\n"); return; }
+  int b = atoi(t[0]); uint8_t addr = (uint8_t)strtoul(t[1], NULL, 16);
+  uint8_t w[16], rd[16]; size_t wn = 0, rn = 0;
+  for (int i = 2; i < n; i++) {
+    if (!strcmp(t[i], "w")) { while (i + 1 < n && strcmp(t[i + 1], "r") && wn < sizeof w) w[wn++] = (uint8_t)strtoul(t[++i], NULL, 16); }
+    else if (!strcmp(t[i], "r") && i + 1 < n) { rn = (size_t)atoi(t[++i]); if (rn > sizeof rd) rn = sizeof rd; }
+  }
+  i2c_init(b);
+  memset(rd, 0xEE, sizeof rd);
+  int rc = i2c_xfer(b, addr, w, wn, rd, rn);
+  cprintf("bus %d addr 0x%02X: wrote %u, read %u -> %s, ISR 0x%08lX\n", b, addr, (unsigned)wn, (unsigned)rn,
+          rc == I2C_OK ? "OK" : rc == I2C_NACK ? "NACK" : rc == I2C_TIMEOUT ? "TIMEOUT" : "?", (unsigned long)i2c_last_isr);
+  if (rn) { cputs("  data:"); for (size_t i = 0; i < rn; i++) cprintf(" %02X", rd[i]); cputs("\n"); }
+}
+
 static void cmd_gnss(char *a) {
   if (a && !strcmp(a, "on"))  pin_write(GNSS_ANT_EN, 1);
   if (a && !strcmp(a, "off")) pin_write(GNSS_ANT_EN, 0);
@@ -397,7 +416,8 @@ static void cmd_cfg(char *a) {
 
 static void cmd_report(char *a) { report_now(arg_int(a, 1) != 0); }
 static void cmd_sample(char *a) { sample_take(); }
-static void cmd_sens(char *a) { sensors_t v; sensors_read(&v); sensors_print(&v); }
+extern bool sens_trace;
+static void cmd_sens(char *a) { sens_trace = a && *a == 'v'; sensors_t v; sensors_read(&v); sens_trace = false; sensors_print(&v); }
 
 static void cmd_log(char *a) {
   if (a && !strcmp(a, "clear")) { store_clear(); cprintf("store cleared (epoch now %lu, clock run 1)\n", (unsigned long)store_epoch()); return; }
@@ -482,6 +502,7 @@ static const struct { const char *name; void (*fn)(char *); const char *help; } 
   { "lse",      cmd_lse,      "lse [drive 0-3]  start the 32.768 kHz crystal, time it" },
   { "rtc",      cmd_rtc,      "rtc [seconds]  the device clock (RTC): source, count, timed against the system tick" },
   { "i2c",      cmd_i2c,      "i2c [1|2|3]  check the pull-ups and scan for devices" },
+  { "i2cx",     cmd_i2cx,     "i2cx <bus> <addr> [w <hex..>] [r <n>]  one raw transfer, with the result and ISR" },
   { "fg",       cmd_fg,       "read the MAX17048 fuel gauge (cell voltage, state of charge)" },
   { "gnss",     cmd_gnss,     "gnss on|off  antenna feed (U10) and its over-current flag" },
   { "mdm",      cmd_mdm,      "mdm on|off|kill|pwrkey [ms]  modem power sequence and status\n"

@@ -27,7 +27,8 @@ Arm `CMSIS_5` 5.9.0, TinyUSB 0.21.0.
    - **Most reliable:** with USB unplugged, hold **BOOT0** (SW2), plug in the USB-C cable, and release BOOT0 after
      about a second. With a cell on J9 the board is already powered, so if this doesn't work, unplug the cell
      first.
-   - With firmware already running: type `dfu` in the console.
+   - With firmware already running: type `dfu` in the console. (On one board in December 2026 this rebooted into the
+     firmware instead of the bootloader; if `dfu-util -l` then finds nothing, use the BOOT0 method.)
    - Holding BOOT0 and tapping **RESET** (SW1) sometimes doesn't enter the bootloader. If `dfu-util -l` shows
      nothing, use the plug-in method.
 3. Run:
@@ -57,7 +58,9 @@ console on a board that is running on its cell, plug in USB and press RESET.
 
 1. Flash the firmware (above), connect, run `selftest`.
 2. Insert the SIM, fit the antenna on J6 and the sensors on either Qwiic connector (J3 or J11). Then run `sens`;
-   each sensor should read.
+   each sensor should read. Then set the modem to LTE Cat-M only, once per board (the modem keeps it): `mdm on`,
+   `at +CMNB=1`, `at +CMNB?` (expect `+CMNB: 1`). With both Cat-M and NB-IoT enabled (the factory `3`), a Truphone
+   SIM took ~40 s to register; Cat-M only, under 10 s.
 3. Point it at the server, then name and schedule it. The settings are saved in EEPROM:
    ```
    cfg url http://<server>:7070
@@ -92,6 +95,7 @@ Type `help` on the board for this list. `<>` = required, `[]` = optional.
 | `lse` | `lse [drive 0-3]` | Start the 32.768 kHz crystal and time it |
 | `rtc` | `rtc [seconds]` | The device clock: source and count, timed against the system tick |
 | `i2c` | `i2c [1\|2\|3]` | Check the pull-ups and scan a bus (1 = fuel gauge, 2 = Qwiic J3, 3 = Qwiic J11) |
+| `i2cx` | `i2cx <bus> <addr> [w <hex..>] [r <n>]` | One raw I2C transfer, e.g. `i2cx 2 38 r 1`: prints OK/NACK/TIMEOUT, the ISR and the data |
 | `fg` | `fg` | Read the MAX17048 fuel gauge (cell voltage, state of charge) |
 | `gnss` | `gnss on\|off` | GNSS antenna feed (U10) and its over-current flag |
 | `mdm` | `mdm on\|off\|kill\|pwrkey [ms]` | Modem power sequence and status. `kill` cuts the rail at once: only for a hung modem |
@@ -109,7 +113,7 @@ Type `help` on the board for this list. `<>` = required, `[]` = optional.
 | | `cfg name <label\|->` | Board label shown on the server (A-Z a-z 0-9 - _; `-` clears it) |
 | | `cfg sample <s>` | Seconds between samples (60 minimum) |
 | | `cfg batch <n>` | Upload once n samples are waiting (1-96) |
-| `sens` | `sens` | Read the Qwiic sensors once (AHT20, VEML7700, AS7331; either bus) without storing |
+| `sens` | `sens [v]` | Read the Qwiic sensors once (AHT20, VEML7700, AS7331, SHTC3; either bus) without storing. `v` prints every I2C transfer |
 | `sample` | `sample` | Take and store one sample now |
 | `log` | `log [n]` | Store status and the last n stored samples (default 8) |
 | | `log clear` | Wipe all stored samples (new epoch, clock run 1) |

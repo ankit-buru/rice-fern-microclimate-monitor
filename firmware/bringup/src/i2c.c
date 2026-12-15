@@ -65,8 +65,12 @@ static int wait(I2C_TypeDef *r, uint32_t flag) {
   return I2C_OK;
 }
 
+uint32_t i2c_last_isr;                                          // ISR at the end of the last transfer (diagnostics)
+
 static int finish(I2C_TypeDef *r, int rc) {
+  i2c_last_isr = r->ISR;
   if (rc != I2C_OK && !(r->ISR & I2C_ISR_STOPF)) r->CR2 |= I2C_CR2_STOP;
+  if (rc != I2C_OK) r->ISR = I2C_ISR_TXE;                        // a NACK mid-write leaves the next byte in TXDR: flush it
   uint32_t t0 = millis();
   while (!(r->ISR & I2C_ISR_STOPF) && millis() - t0 < 10) {}
   r->ICR = I2C_ICR_STOPCF | I2C_ICR_NACKCF;
@@ -78,6 +82,7 @@ int i2c_xfer(int n, uint8_t addr, const uint8_t *w, size_t wn, uint8_t *rd, size
   I2C_TypeDef *r = bus(n)->r;
   int rc = I2C_OK;
   r->ICR = I2C_ICR_STOPCF | I2C_ICR_NACKCF;
+  r->ISR = I2C_ISR_TXE;                                         // flush TXDR: a stale byte would go out ahead of w[0]
   if (wn || !rn) {                                             // write phase (also the zero-length probe)
     r->CR2 = ((uint32_t)addr << 1) | (wn << I2C_CR2_NBYTES_Pos) | (rn ? 0 : I2C_CR2_AUTOEND) | I2C_CR2_START;
     for (size_t i = 0; i < wn && rc == I2C_OK; i++)
