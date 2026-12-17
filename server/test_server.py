@@ -18,7 +18,7 @@ HTTP:
                       Body: a status object; logger firmware adds "recs": [[seq, t, mv, mcu_c, s0, s1, s2, flags], ...],
                       "ep" (store epoch), "now" + "now_ms" (the board's clock when it built the POST).
                       Reply: {"ok": true, "server_time": <unix s>, "ack": <last seq saved>, ...queued commands...}
-  GET  /              overview page: every board and its latest report
+  GET  /              overview page: a card per board (health, latest readings with VPD, 24 h trends)
   GET  /device/<id>   the last 200 reports as a table;  /device/<id>.csv  all of them as CSV
   GET  /device/<id>/samples   the last 200 samples;   /device/<id>/samples.csv  all of them as CSV
 
@@ -35,6 +35,7 @@ import csv
 import html
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -49,10 +50,10 @@ ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,48}$")
 COLUMNS = ["name", "rx_time", "fw", "git", "n_recs", "first", "last", "newest", "acked", "post", "batt", "backoff", "vcell_mv",
            "soc_pct_x100", "csq", "rsrp", "sinr", "band", "plmn", "reg_ms", "sample_s", "batch", "reset", "uptime_s",
            "seq", "interval_s", "rx_ip"]
-SAMPLE_COLUMNS = ["seq", "time", "vcell_mv", "mcu_c", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "lux", "uva_uw_cm2", "uvb_uw_cm2",
-                  "uvc_uw_cm2", "flag_names", "sensors", "t_dev", "ep", "run", "unix", "rx_time"]
+SAMPLE_COLUMNS = ["seq", "time", "vcell_mv", "mcu_c", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "vpd_kpa", "lux", "uva_uw_cm2",
+                  "uvb_uw_cm2", "uvc_uw_cm2", "flag_names", "sensors", "t_dev", "ep", "run", "unix", "rx_time"]
 # Default CSV columns (add ?all=1 to a CSV link for every field): the science for samples, the essentials for uploads.
-SAMPLE_CSV = ["time", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "lux", "uva_uw_cm2", "uvb_uw_cm2", "uvc_uw_cm2",
+SAMPLE_CSV = ["time", "temp_c", "rh_pct", "sht_temp_c", "sht_rh_pct", "vpd_kpa", "lux", "uva_uw_cm2", "uvb_uw_cm2", "uvc_uw_cm2",
               "vcell_mv", "flag_names"]
 UPLOAD_CSV = ["rx_time", "name", "git", "batt", "vcell_mv", "plmn", "band", "rsrp", "reg_ms", "n_recs", "first", "last",
               "backoff", "sample_s", "batch"]
@@ -241,11 +242,176 @@ def to_csv(rows, first=(), only=None):
     return buf.getvalue()
 
 
+def vpd_kpa(t, rh):
+    """Vapour pressure deficit (kPa) from air temperature (C) and relative humidity (%): Tetens equation."""
+    return 0.6108 * math.exp(17.27 * t / (t + 237.3)) * (1 - rh / 100)
+
+
+def th_of(row):
+    """The sample's temperature and humidity, preferring the SHTC3 over the AHT20: (t, rh, sensor) or None."""
+    for t, rh, name in (("sht_temp_c", "sht_rh_pct", "SHTC3"), ("temp_c", "rh_pct", "AHT20")):
+        if isinstance(row.get(t), (int, float)) and isinstance(row.get(rh), (int, float)):
+            return row[t], row[rh], name
+    return None
+
+
+def with_vpd(row):
+    """A copy of a sample row with vpd_kpa added (from the SHTC3 if it read, else the AHT20)."""
+    th = th_of(row)
+    return {**row, "vpd_kpa": round(vpd_kpa(th[0], th[1]), 3)} if th else row
+
+
+def parse_time(s):
+    try:
+        return datetime.fromisoformat(s).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def ago(seconds):
+    if seconds is None:
+        return "never"
+    if seconds < 90:
+        return "just now"
+    if seconds < 5400:
+        return f"{round(seconds / 60)} min ago"
+    if seconds < 172800:
+        return f"{seconds / 3600:.1f} h ago".replace(".0 h", " h")
+    return f"{round(seconds / 86400)} days ago"
+
+
+def spark(points, color, fmt="{:.1f}"):
+    """An inline SVG trend line of (unix, value) points, with its range labelled."""
+    pts = [(t, v) for t, v in points if isinstance(v, (int, float))]
+    if len(pts) < 2:
+        return '<div class="spark-empty">not enough data yet</div>'
+    w, h, pad = 300, 46, 3
+    t0, t1 = pts[0][0], pts[-1][0]
+    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
+    span_t, span_v = (t1 - t0) or 1, (hi - lo) or 1
+    xy = [(pad + (t - t0) / span_t * (w - 2 * pad), h - pad - (v - lo) / span_v * (h - 2 * pad)) for t, v in pts]
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+    area = f"{xy[0][0]:.1f},{h} " + line + f" {xy[-1][0]:.1f},{h}"
+    return (f'<svg class="spark" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img" '
+            f'aria-label="range {fmt.format(lo)} to {fmt.format(hi)}">'
+            f'<polygon points="{area}" fill="{color}" opacity=".12"/>'
+            f'<polyline points="{line}" fill="none" stroke="{color}" stroke-width="1.8" vector-effect="non-scaling-stroke" '
+            f'stroke-linejoin="round"/></svg>'
+            f'<div class="spark-range"><span>low {fmt.format(lo)}</span><span>high {fmt.format(hi)}</span></div>')
+
+
+OPERATORS = {"310-410": "AT&T", "310-260": "T-Mobile", "311-480": "Verizon"}
+
+
+def board_card(dev, st, samples, now):
+    """One board's card on the overview page: health, latest readings and 24-hour trends."""
+    e = html.escape
+    name = st.get("name") or dev[-8:]
+    rx = parse_time(st.get("rx_time"))
+    age = None if rx is None else now - rx
+    period = (st.get("sample_s") or 300) * (st.get("batch") or 1)
+    if st.get("batt") == "last":
+        state, label = "bad", "Parked: battery flat"
+    elif age is not None and age < period * 1.5 + 600:
+        state, label = "ok", "Online"
+    elif age is not None and age < period * 4 + 900:
+        state, label = "warn", "Late"
+    else:
+        state, label = "bad", "Offline"
+    timed = [r for r in samples if isinstance(r.get("unix"), (int, float))]
+    latest = timed[-1] if timed else None
+    tiles = []
+
+    def tile(title, value, unit, sub=""):
+        tiles.append(f'<div class="tile"><div class="t-title">{e(title)}</div><div class="t-val">{e(value)}'
+                     f'<span class="t-unit">{e(unit)}</span></div><div class="t-sub">{e(sub)}</div></div>')
+
+    th = th_of(latest) if latest else None
+    if th:
+        tile("Temperature", f"{th[0]:.1f}", "°C", th[2])
+        tile("Humidity", f"{th[1]:.0f}", "%RH", th[2])
+        v = vpd_kpa(th[0], th[1])
+        tile("VPD", f"{v:.2f}", "kPa", "drying power of the air")
+    if latest and isinstance(latest.get("lux"), (int, float)):
+        lux = latest["lux"]
+        tile("Light", f"{lux:,.0f}" if lux >= 10 else f"{lux:.1f}", "lux", "VEML7700")
+    if latest and isinstance(latest.get("uva_uw_cm2"), (int, float)):
+        tile("UVA", f"{latest['uva_uw_cm2']:.2f}", "µW/cm²", "AS7331")
+    mv = st.get("vcell_mv")
+    if isinstance(mv, (int, float)) and mv > 0:
+        pct = max(0, min(100, (mv - 3300) / 9))        # 3.3 V (board parks) .. 4.2 V (full), roughly linear
+        tile("Battery", f"{mv / 1000:.2f}", "V", "")
+        tiles[-1] = tiles[-1].replace('<div class="t-sub"></div>',
+                                      f'<div class="bar"><i style="width:{pct:.0f}%"></i></div>')
+    day = [r for r in timed if r["unix"] >= now - 86400]
+    trend_t = [(r["unix"], (th_of(r) or (None,))[0]) for r in day]
+    trend_v = [(r["unix"], round(vpd_kpa(*th_of(r)[:2]), 3) if th_of(r) else None) for r in day]
+    sig = st.get("rsrp")
+    net = OPERATORS.get(st.get("plmn"), st.get("plmn") or "")
+    seen = f'<time datetime="{e(st.get("rx_time", ""))}">{e(ago(age))}</time>'
+    sample_ago = ago(now - latest["unix"]) if latest else "none yet"
+    return f"""<section class="card">
+  <header><div><h2>{e(name)}</h2><div class="id">{e(dev)}</div></div>
+  <span class="pill {state}">{label}</span></header>
+  <div class="meta">Last upload {seen} · latest sample {e(sample_ago)}{f" · {e(net)} {sig} dBm" if isinstance(sig, (int, float)) else ""}
+  · firmware {e(str(st.get("git", "?")))}</div>
+  <div class="tiles">{"".join(tiles) or '<div class="t-sub">No samples with a time yet.</div>'}</div>
+  <div class="trends">
+    <div><div class="tr-title">Temperature, last 24 h (°C)</div>{spark(trend_t, "#e8743b")}</div>
+    <div><div class="tr-title">VPD, last 24 h (kPa)</div>{spark(trend_v, "#2b8a6e", "{:.2f}")}</div>
+  </div>
+  <nav><a href="/device/{e(dev)}/samples">Samples</a><a href="/device/{e(dev)}">Uploads</a>
+  <a href="/device/{e(dev)}/samples.csv">Samples CSV</a><a href="/device/{e(dev)}.csv">Uploads CSV</a></nav>
+</section>"""
+
+
+STYLE = """
+:root{--bg:#f5f6f3;--card:#fff;--fg:#1d2420;--muted:#66706a;--line:#e2e5e0;--ok:#2b8a3e;--warn:#c27c0e;--bad:#c92a2a;
+--accent:#2b8a6e}
+@media (prefers-color-scheme:dark){:root{--bg:#121513;--card:#1b201d;--fg:#e8ece9;--muted:#9aa59e;--line:#2c332f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.top{background:linear-gradient(135deg,#1f5f4b,#2b8a6e 55%,#6fbf73);color:#fff;padding:22px 20px 26px}
+.top h1{margin:0;font-size:24px;font-weight:600;letter-spacing:.2px}.top p{margin:4px 0 0;opacity:.85;font-size:14px}
+main{max-width:1100px;margin:-14px auto 40px;padding:0 16px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 6px 18px rgba(0,0,0,.05)}
+.card header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card h2{margin:0;font-size:20px}.id{color:var(--muted);font:12px ui-monospace,monospace}
+.pill{border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.pill.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+.meta{color:var(--muted);font-size:13px;margin:6px 0 14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.t-title{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+.t-val{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.t-unit{font-size:14px;font-weight:400;color:var(--muted);margin-left:4px}.t-sub{color:var(--muted);font-size:12px}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.trends{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
+.tr-title{color:var(--muted);font-size:12px;margin-bottom:2px}.spark{width:100%;height:46px;display:block}
+.spark-range{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.spark-empty{color:var(--muted);font-size:12px;padding:12px 0}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}nav a{font-size:13px;color:var(--accent);text-decoration:none;
+border:1px solid var(--line);border-radius:8px;padding:4px 10px}nav a:hover{border-color:var(--accent)}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+summary{cursor:pointer;color:var(--muted)}.tablewrap{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--line);padding:3px 7px;text-align:right;white-space:nowrap}
+th{background:color-mix(in srgb,var(--line) 50%,transparent)}a{color:var(--accent)}
+.plain{max-width:none;margin:0;padding:16px;display:block}
+"""
+
+LOCAL_TIMES = """<script>for(const t of document.querySelectorAll('time[datetime]')){const d=new Date(t.dateTime);
+if(!isNaN(d))t.title=d.toLocaleString()}</script>"""
+
+OVERVIEW = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="60"><title>TreeWeather boards</title><style>{style}</style>
+<div class="top"><h1>TreeWeather boards</h1><p>{summary} · refreshes every minute</p></div>
+<main>{cards}</main>"""
+
+
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="60"><title>{title}</title>
-<style>body{{font:14px system-ui,sans-serif;margin:16px}}table{{border-collapse:collapse}}
-td,th{{border:1px solid #ccc;padding:2px 6px;text-align:right;white-space:nowrap}}th{{background:#eee}}</style>
-<h2>{title}</h2>{body}"""
+<meta http-equiv="refresh" content="60"><title>{title}</title><style>{style}</style>
+<div class="top"><h1>{title}</h1></div><main class="plain"><div class="tablewrap">{body}</div></main>"""
 
 
 def make_handler(store, token):
@@ -302,22 +468,30 @@ def make_handler(store, token):
             path, _, query = self.path.partition("?")
             full = "all=1" in query.split("&")
             if path == "/":
-                rows = []
+                rows, cards, now = [], [], time.time()
                 for dev in store.devices():
                     h = store.history(dev, 1)
                     if h:
                         rows.append({**h[-1], "id": dev})
-                body = ("<p>Latest report from each board (click an id for its history):</p>" + table(rows, link_ids=True)) if rows else "no reports yet"
-                return self.send(200, PAGE.format(title="TreeWeather boards", body=body), "text/html; charset=utf-8")
+                        cards.append(board_card(dev, h[-1], store.history(dev, 400, suffix=".samples.jsonl"), now))
+                if not rows:
+                    cards = ['<section class="card">No reports yet.</section>']
+                else:
+                    cards.append('<details><summary>Latest report from each board, every field</summary>'
+                                 f'<div class="tablewrap">{table(rows, link_ids=True)}</div></details>')
+                n = len(rows)
+                summary = f"{n} board{'s' if n != 1 else ''}" if n else "waiting for the first report"
+                return self.send(200, OVERVIEW.format(style=STYLE, summary=summary, cards="".join(cards)) + LOCAL_TIMES,
+                                 "text/html; charset=utf-8")
             m = re.match(r"^/device/([0-9A-Za-z_-]+)/samples(\.csv)?$", path)
             if m:
                 dev, as_csv = m.group(1), m.group(2)
-                rows = store.history(dev, None if as_csv else 200, suffix=".samples.jsonl")
+                rows = [with_vpd(r) for r in store.history(dev, None if as_csv else 200, suffix=".samples.jsonl")]
                 if as_csv:
                     return self.send(200, to_csv(rows, SAMPLE_COLUMNS, None if full else SAMPLE_CSV), "text/csv")
                 body = (f'<p><a href="/">all boards</a> | <a href="/device/{dev}">uploads</a> | '
                         f'<a href="/device/{dev}/samples.csv">CSV</a> (<a href="/device/{dev}/samples.csv?all=1">all fields</a>)</p>' + (table(rows, columns=SAMPLE_COLUMNS) if rows else "no samples"))
-                return self.send(200, PAGE.format(title=f"Board {html.escape(dev)}: samples", body=body), "text/html; charset=utf-8")
+                return self.send(200, PAGE.format(style=STYLE, title=f"Board {html.escape(dev)}: samples", body=body), "text/html; charset=utf-8")
             m = re.match(r"^/device/([0-9A-Za-z_-]+)(\.csv)?$", path)
             if m:
                 dev, as_csv = m.group(1), m.group(2)
@@ -326,7 +500,7 @@ def make_handler(store, token):
                     return self.send(200, to_csv(rows, (), None if full else UPLOAD_CSV), "text/csv")
                 body = (f'<p><a href="/">all boards</a> | <a href="/device/{dev}.csv">CSV</a> (<a href="/device/{dev}.csv?all=1">all fields</a>) | '
                         f'<a href="/device/{dev}/samples">samples</a></p>' + (table(rows) if rows else "no reports"))
-                return self.send(200, PAGE.format(title=f"Board {html.escape(dev)}", body=body), "text/html; charset=utf-8")
+                return self.send(200, PAGE.format(style=STYLE, title=f"Board {html.escape(dev)}", body=body), "text/html; charset=utf-8")
             self.send(404, "not found", "text/plain")
 
     return Handler
