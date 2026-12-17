@@ -280,24 +280,46 @@ def ago(seconds):
     return f"{round(seconds / 86400)} days ago"
 
 
-def spark(points, color, fmt="{:.1f}"):
-    """An inline SVG trend line of (unix, value) points, with its range labelled."""
-    pts = [(t, v) for t, v in points if isinstance(v, (int, float))]
-    if len(pts) < 2:
-        return '<div class="spark-empty">not enough data yet</div>'
-    w, h, pad = 300, 46, 3
-    t0, t1 = pts[0][0], pts[-1][0]
-    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
-    span_t, span_v = (t1 - t0) or 1, (hi - lo) or 1
-    xy = [(pad + (t - t0) / span_t * (w - 2 * pad), h - pad - (v - lo) / span_v * (h - 2 * pad)) for t, v in pts]
-    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
-    area = f"{xy[0][0]:.1f},{h} " + line + f" {xy[-1][0]:.1f},{h}"
-    return (f'<svg class="spark" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img" '
-            f'aria-label="range {fmt.format(lo)} to {fmt.format(hi)}">'
-            f'<polygon points="{area}" fill="{color}" opacity=".12"/>'
-            f'<polyline points="{line}" fill="none" stroke="{color}" stroke-width="1.8" vector-effect="non-scaling-stroke" '
-            f'stroke-linejoin="round"/></svg>'
-            f'<div class="spark-range"><span>low {fmt.format(lo)}</span><span>high {fmt.format(hi)}</span></div>')
+SERIES = (("t", "Temperature", "°C", "#e8743b", "{:.1f}"), ("rh", "Humidity", "%RH", "#3b7dd8", "{:.0f}"),
+          ("lux", "Light", "lux", "#d4a017", "{:,.0f}"))
+
+
+def overlay(points, now):
+    """One SVG chart of the last 24 h with temperature, humidity and light (log) overlaid, each on its own scale.
+    points: [(unix, t, rh, lux)]. The page's script adds the hover readout from data-pts."""
+    w, h, pad = 600, 150, 6
+    t0 = now - 86400
+    x = lambda t: pad + (t - t0) / 86400 * (w - 2 * pad)
+    grid = "".join(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="0" y2="{h}" class="ov-grid"/>'
+                   for t in range(int(now) - int(now) % 21600, int(t0), -21600) if t > t0)
+    lines, legend = [], []
+    for k, (key, label, unit, color, fmt) in enumerate(SERIES):
+        vals = [(p[0], p[k + 1]) for p in points]
+        vals = [(t, v) for t, v in vals if isinstance(v, (int, float)) and (key != "lux" or v > 0)]
+        if len(vals) < 2:
+            continue
+        f = (lambda v: math.log10(max(v, 0.1))) if key == "lux" else (lambda v: v)
+        lo, hi = min(f(v) for _, v in vals), max(f(v) for _, v in vals)
+        span = (hi - lo) or 1
+        y = lambda v: h - pad - (f(v) - lo) / span * (h - 2 * pad)
+        pts = " ".join(f"{x(t):.1f},{y(v):.1f}" for t, v in vals)
+        lines.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2" '
+                     'vector-effect="non-scaling-stroke" stroke-linejoin="round"/>')
+        raw = [v for _, v in vals]
+        legend.append(f'<span><i style="background:{color}"></i>{label} '
+                      f'<b>{fmt.format(raw[-1])}</b> {unit} <em>({fmt.format(min(raw))}–{fmt.format(max(raw))}'
+                      f'{", log scale" if key == "lux" else ""})</em></span>')
+    if not lines:
+        return '<div class="spark-empty">No samples in the last 24 hours.</div>'
+    data = json.dumps([[round(p[0]), *[None if v is None else round(v, 2) for v in p[1:]]] for p in points],
+                      separators=(",", ":"))
+    return (f'<div class="ov-legend">{"".join(legend)}</div>'
+            f'<div class="ov" data-t0="{t0:.0f}" data-pts="{html.escape(data)}">'
+            f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img" '
+            f'aria-label="Temperature, humidity and light over the last 24 hours">{grid}{"".join(lines)}'
+            f'<line class="ov-rule" x1="0" x2="0" y1="0" y2="{h}" style="display:none"/></svg>'
+            '<div class="ov-tip" hidden></div></div>'
+            '<div class="ov-axis"><span>24 h ago</span><span>12 h ago</span><span>now</span></div>')
 
 
 OPERATORS = {"310-410": "AT&T", "310-260": "T-Mobile", "311-480": "Verizon"}
@@ -330,13 +352,9 @@ def board_card(dev, st, samples, now):
     if th:
         tile("Temperature", f"{th[0]:.1f}", "°C", th[2])
         tile("Humidity", f"{th[1]:.0f}", "%RH", th[2])
-        v = vpd_kpa(th[0], th[1])
-        tile("VPD", f"{v:.2f}", "kPa", "drying power of the air")
     if latest and isinstance(latest.get("lux"), (int, float)):
         lux = latest["lux"]
         tile("Light", f"{lux:,.0f}" if lux >= 10 else f"{lux:.1f}", "lux", "VEML7700")
-    if latest and isinstance(latest.get("uva_uw_cm2"), (int, float)):
-        tile("UVA", f"{latest['uva_uw_cm2']:.2f}", "µW/cm²", "AS7331")
     mv = st.get("vcell_mv")
     if isinstance(mv, (int, float)) and mv > 0:
         pct = max(0, min(100, (mv - 3300) / 9))        # 3.3 V (board parks) .. 4.2 V (full), roughly linear
@@ -344,8 +362,7 @@ def board_card(dev, st, samples, now):
         tiles[-1] = tiles[-1].replace('<div class="t-sub"></div>',
                                       f'<div class="bar"><i style="width:{pct:.0f}%"></i></div>')
     day = [r for r in timed if r["unix"] >= now - 86400]
-    trend_t = [(r["unix"], (th_of(r) or (None,))[0]) for r in day]
-    trend_v = [(r["unix"], round(vpd_kpa(*th_of(r)[:2]), 3) if th_of(r) else None) for r in day]
+    trend = [(r["unix"], *((th_of(r) or (None, None))[:2]), r.get("lux")) for r in day]
     sig = st.get("rsrp")
     net = OPERATORS.get(st.get("plmn"), st.get("plmn") or "")
     seen = f'<time datetime="{e(st.get("rx_time", ""))}">{e(ago(age))}</time>'
@@ -356,10 +373,8 @@ def board_card(dev, st, samples, now):
   <div class="meta">Last upload {seen} · latest sample {e(sample_ago)}{f" · {e(net)} {sig} dBm" if isinstance(sig, (int, float)) else ""}
   · firmware {e(str(st.get("git", "?")))}</div>
   <div class="tiles">{"".join(tiles) or '<div class="t-sub">No samples with a time yet.</div>'}</div>
-  <div class="trends">
-    <div><div class="tr-title">Temperature, last 24 h (°C)</div>{spark(trend_t, "#e8743b")}</div>
-    <div><div class="tr-title">VPD, last 24 h (kPa)</div>{spark(trend_v, "#2b8a6e", "{:.2f}")}</div>
-  </div>
+  <div class="trends"><div class="tr-title">Last 24 hours · each line on its own scale · point at the chart for values</div>
+  {overlay(trend, now)}</div>
   <nav><a href="/device/{e(dev)}/samples">Samples</a><a href="/device/{e(dev)}">Uploads</a>
   <a href="/device/{e(dev)}/samples.csv">Samples CSV</a><a href="/device/{e(dev)}.csv">Uploads CSV</a></nav>
 </section>"""
@@ -387,9 +402,17 @@ main{max-width:1100px;margin:-14px auto 40px;padding:0 16px;display:grid;gap:16p
 .t-val{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
 .t-unit{font-size:14px;font-weight:400;color:var(--muted);margin-left:4px}.t-sub{color:var(--muted);font-size:12px}
 .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
-.trends{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
-.tr-title{color:var(--muted);font-size:12px;margin-bottom:2px}.spark{width:100%;height:46px;display:block}
-.spark-range{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.trends{margin-top:16px}.tr-title{color:var(--muted);font-size:12px;margin-bottom:6px}
+.ov-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin-bottom:6px}
+.ov-legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.ov-legend b{font-variant-numeric:tabular-nums}.ov-legend em{color:var(--muted);font-style:normal;font-size:12px}
+.ov{position:relative;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--line) 18%,transparent)}
+.ov svg{display:block;width:100%;height:150px;cursor:crosshair}.ov-grid{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.ov-rule{stroke:var(--muted);stroke-width:1;vector-effect:non-scaling-stroke}
+.ov-tip{position:absolute;top:6px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;
+padding:6px 9px;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.ov-tip i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.ov-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:3px}
 .spark-empty{color:var(--muted);font-size:12px;padding:12px 0}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}nav a{font-size:13px;color:var(--accent);text-decoration:none;
 border:1px solid var(--line);border-radius:8px;padding:4px 10px}nav a:hover{border-color:var(--accent)}
@@ -401,7 +424,25 @@ th{background:color-mix(in srgb,var(--line) 50%,transparent)}a{color:var(--accen
 """
 
 LOCAL_TIMES = """<script>for(const t of document.querySelectorAll('time[datetime]')){const d=new Date(t.dateTime);
-if(!isNaN(d))t.title=d.toLocaleString()}</script>"""
+if(!isNaN(d))t.title=d.toLocaleString()}
+const S=[['Temperature','°C','#e8743b',1],['Humidity','%RH','#3b7dd8',0],['Light','lux','#d4a017',0]];
+for(const box of document.querySelectorAll('.ov')){
+  const pts=JSON.parse(box.dataset.pts||'[]'),t0=+box.dataset.t0,svg=box.querySelector('svg'),
+        rule=box.querySelector('.ov-rule'),tip=box.querySelector('.ov-tip');
+  if(!pts.length)continue;
+  svg.addEventListener('pointermove',e=>{
+    const r=svg.getBoundingClientRect(),f=(e.clientX-r.left)/r.width,t=t0+f*86400;
+    let p=pts[0];for(const q of pts)if(Math.abs(q[0]-t)<Math.abs(p[0]-t))p=q;
+    const px=6+(p[0]-t0)/86400*588;rule.setAttribute('x1',px);rule.setAttribute('x2',px);rule.style.display='';
+    tip.replaceChildren();const head=document.createElement('div');
+    head.textContent=new Date(p[0]*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'});
+    head.style.color='var(--muted)';tip.append(head);
+    S.forEach(([n,u,c,d],i)=>{const v=p[i+1];if(v==null)return;const row=document.createElement('div'),sw=document.createElement('i');
+      sw.style.background=c;row.append(sw,`${n}: ${v.toLocaleString(undefined,{maximumFractionDigits:d})} ${u}`);tip.append(row)});
+    tip.hidden=false;const x=px/600*r.width,w=tip.offsetWidth;
+    tip.style.left=(x+12+w>r.width?Math.max(0,x-w-12):x+12)+'px'});
+  svg.addEventListener('pointerleave',()=>{rule.style.display='none';tip.hidden=true});
+}</script>"""
 
 OVERVIEW = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="60"><title>TreeWeather boards</title><style>{style}</style>
